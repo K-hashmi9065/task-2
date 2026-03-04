@@ -14,28 +14,36 @@ final activityRepositoryProvider = Provider<ActivityRepository>((ref) {
 /// Admin → all activities (last 100)
 /// Staff → activities on tasks assigned to them (filtered by taskId)
 final activitiesStreamProvider = StreamProvider<List<ActivityEntity>>((ref) {
-  final user = ref.watch(authStateProvider).value;
-  if (user == null) return const Stream.empty();
+  final authAsync = ref.watch(authStateProvider);
 
-  final repo = ref.watch(activityRepositoryProvider);
+  // If auth is still loading, stay in loading state (StreamProvider does this by default if we don't return)
+  // But to be explicit and avoid return Stream.empty() inside the logic:
+  return authAsync.when(
+    loading: () => const Stream.empty(),
+    error: (e, st) => Stream.error(e, st),
+    data: (user) {
+      if (user == null) return Stream.value([]);
 
-  if (user.role == UserRole.admin) {
-    // Admin sees everything
-    return repo.watchActivities();
-  }
+      final repo = ref.watch(activityRepositoryProvider);
 
-  // Staff: watch their assigned tasks first, extract task IDs,
-  // then query activities for those specific tasks.
-  final tasksAsync = ref.watch(tasksStreamProvider);
+      if (user.role == UserRole.admin) {
+        return repo.watchActivities();
+      }
 
-  // While tasks are loading, show empty list (not error)
-  if (tasksAsync.isLoading) return Stream.value([]);
-  if (tasksAsync.hasError) return Stream.value([]);
+      final tasksAsync = ref.watch(tasksStreamProvider);
 
-  final taskIds = (tasksAsync.value ?? []).map((t) => t.id).toList();
+      // If tasks are loading, emit empty list so we don't show a spinner indefinitely
+      // but if we want to show a spinner until tasks are ready, we could return empty stream.
+      // However, usually it's better to show an empty state or a partial state.
+      // For staff, we NEED task IDs to query activities.
+      if (tasksAsync.isLoading) return Stream.value([]);
+      if (tasksAsync.hasError) return Stream.error(tasksAsync.error!);
 
-  // No assigned tasks → no activity to show
-  if (taskIds.isEmpty) return Stream.value([]);
+      final taskIds = (tasksAsync.value ?? []).map((t) => t.id).toList();
 
-  return repo.watchTaskActivities(taskIds);
+      if (taskIds.isEmpty) return Stream.value([]);
+
+      return repo.watchTaskActivities(taskIds);
+    },
+  );
 });

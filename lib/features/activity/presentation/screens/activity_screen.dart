@@ -22,14 +22,26 @@ class ActivityScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authStateProvider).value;
-    final isAdmin = user?.role == UserRole.admin;
+    final authAsync = ref.watch(authStateProvider);
 
-    if (isAdmin) {
-      return const _AdminActivityView();
-    } else {
-      return const _StaffActivityView();
-    }
+    return authAsync.when(
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (e, st) => Scaffold(body: _ErrorView(message: e.toString())),
+      data: (user) {
+        if (user == null) {
+          return const Scaffold(
+            body: Center(child: Text('Please log in to view activity.')),
+          );
+        }
+
+        if (user.role == UserRole.admin) {
+          return const _AdminActivityView();
+        } else {
+          return const _StaffActivityView();
+        }
+      },
+    );
   }
 }
 

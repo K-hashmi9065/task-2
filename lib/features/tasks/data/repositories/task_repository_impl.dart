@@ -17,6 +17,20 @@ class TaskRepositoryImpl implements TaskRepository {
       return MapEntry(k, v);
     });
     result['id'] = id;
+
+    // Handle null or pending server timestamps
+    if (result['createdAt'] == null || result['createdAt'] is! String) {
+      // If it's a dueDate field, it might be different, but for createdAt/timestamp:
+      if (data.containsKey('createdAt')) {
+        result['createdAt'] = DateTime.now().toIso8601String();
+      }
+    }
+    if (result['dueDate'] == null || result['dueDate'] is! String) {
+      if (data.containsKey('dueDate')) {
+        result['dueDate'] = DateTime.now().toIso8601String();
+      }
+    }
+
     return result;
   }
 

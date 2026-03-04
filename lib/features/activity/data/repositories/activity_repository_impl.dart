@@ -1,7 +1,5 @@
 import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../../../core/utils/logger.dart';
 import '../../domain/entities/activity_entity.dart';
 import '../../domain/repositories/activity_repository.dart';
 
@@ -16,10 +14,17 @@ class ActivityRepositoryImpl implements ActivityRepository {
       return MapEntry(k, v);
     });
     result['id'] = id;
+
+    // Handle null or pending server timestamps
+    if (result['timestamp'] == null || result['timestamp'] is! String) {
+      result['timestamp'] = DateTime.now().toIso8601String();
+    }
+
     return result;
   }
 
   /// Admin: all activities (last 100, newest first)
+  /// Simple orderBy on a single field usually works without custom composite indexes.
   @override
   Stream<List<ActivityEntity>> watchActivities() {
     return _firestore
@@ -27,7 +32,6 @@ class ActivityRepositoryImpl implements ActivityRepository {
         .orderBy('timestamp', descending: true)
         .limit(100)
         .snapshots()
-        .handleError((e) => logger.e('watchActivities: $e'))
         .map(
           (snap) => snap.docs
               .map((d) => ActivityEntity.fromJson(_prepare(d.id, d.data())))
@@ -36,24 +40,27 @@ class ActivityRepositoryImpl implements ActivityRepository {
   }
 
   /// Staff: activities for their own userId (legacy, kept for compatibility)
+  /// Removed orderBy field from Firestore query to avoid composite index requirements.
+  /// Sorting is handled in memory.
   @override
   Stream<List<ActivityEntity>> watchUserActivities(String userId) {
     return _firestore
         .collection('activities')
         .where('userId', isEqualTo: userId)
-        .orderBy('timestamp', descending: true)
-        .limit(50)
         .snapshots()
-        .handleError((e) => logger.e('watchUserActivities: $e'))
         .map(
-          (snap) => snap.docs
-              .map((d) => ActivityEntity.fromJson(_prepare(d.id, d.data())))
-              .toList(),
+          (snap) =>
+              snap.docs
+                  .map((d) => ActivityEntity.fromJson(_prepare(d.id, d.data())))
+                  .toList()
+                ..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
         );
   }
 
   /// Staff: all activities on tasks assigned to them (by taskId list).
-  /// Firestore whereIn supports up to 30 values; we chunk if needed.
+  /// Firestore whereIn + orderBy requires a composite index.
+  /// To avoid requiring the user to manually create indices, we fetch
+  /// and sort/limit in memory.
   @override
   Stream<List<ActivityEntity>> watchTaskActivities(List<String> taskIds) {
     if (taskIds.isEmpty) return Stream.value([]);
@@ -71,10 +78,7 @@ class ActivityRepositoryImpl implements ActivityRepository {
       (chunk) => _firestore
           .collection('activities')
           .where('taskId', whereIn: chunk)
-          .orderBy('timestamp', descending: true)
-          .limit(50)
           .snapshots()
-          .handleError((e) => logger.e('watchTaskActivities chunk: $e'))
           .map(
             (snap) => snap.docs
                 .map((d) => ActivityEntity.fromJson(_prepare(d.id, d.data())))
@@ -82,7 +86,14 @@ class ActivityRepositoryImpl implements ActivityRepository {
           ),
     );
 
-    if (streams.length == 1) return streams.first;
+    if (streams.length == 1) {
+      // For a single stream, still sort in memory
+      return streams.first.map((list) {
+        final sorted = List<ActivityEntity>.from(list)
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        return sorted.length > 50 ? sorted.sublist(0, 50) : sorted;
+      });
+    }
 
     // Merge multiple chunk streams — collect latest value from each
     return _mergeActivityStreams(streams.toList());
@@ -104,7 +115,9 @@ class ActivityRepositoryImpl implements ActivityRepository {
     void emit() {
       final merged = latestValues.expand((l) => l).toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      controller.add(merged);
+      // Limit to 100 for performance
+      final result = merged.length > 100 ? merged.sublist(0, 100) : merged;
+      controller.add(result);
     }
 
     controller = StreamController<List<ActivityEntity>>(

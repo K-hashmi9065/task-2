@@ -16,14 +16,21 @@ class InstructionRepositoryImpl implements InstructionRepository {
       return MapEntry(k, v);
     });
     result['id'] = id;
+
+    // Handle null or pending server timestamps
+    if (result['createdAt'] == null || result['createdAt'] is! String) {
+      result['createdAt'] = DateTime.now().toIso8601String();
+    }
+
     return result;
   }
 
   /// Streams instructions visible to the given [role] and [uid].
   ///
   /// Visibility logic (client-side filter, collection is small):
-  ///   1. Targeted to a specific user → only that user sees it
-  ///   2. No specific user → show if targetRole is "all" or matches the user's role
+  ///   1. Admin sees everything
+  ///   2. Targeted to a specific user → only that user sees it
+  ///   3. No specific user → show if targetRole is "all" or matches the user's role
   @override
   Stream<List<InstructionEntity>> watchInstructions({
     String role = 'all',
@@ -38,6 +45,9 @@ class InstructionRepositoryImpl implements InstructionRepository {
           return snap.docs
               .map((d) => InstructionEntity.fromJson(_prepare(d.id, d.data())))
               .where((ins) {
+                // Admin sees all
+                if (role == 'admin') return true;
+
                 // Case 1: instruction targets a specific user
                 if (ins.targetUserId != null && ins.targetUserId!.isNotEmpty) {
                   return ins.targetUserId == uid;

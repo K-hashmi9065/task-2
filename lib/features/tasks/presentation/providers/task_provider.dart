@@ -13,12 +13,19 @@ final taskRepositoryProvider = Provider<TaskRepository>((ref) {
 
 /// Streams tasks – all tasks for admin, assigned tasks for staff
 final tasksStreamProvider = StreamProvider<List<TaskEntity>>((ref) {
-  final user = ref.watch(authStateProvider).value;
-  if (user == null) return const Stream.empty();
-  final repo = ref.watch(taskRepositoryProvider);
-  return user.role == UserRole.admin
-      ? repo.watchTasks()
-      : repo.watchAssignedTasks(user.uid);
+  final authAsync = ref.watch(authStateProvider);
+
+  return authAsync.when(
+    loading: () => const Stream.empty(),
+    error: (e, st) => Stream.error(e, st),
+    data: (user) {
+      if (user == null) return Stream.value([]);
+      final repo = ref.watch(taskRepositoryProvider);
+      return user.role == UserRole.admin
+          ? repo.watchTasks()
+          : repo.watchAssignedTasks(user.uid);
+    },
+  );
 });
 
 /// Staff list for task assignment — admin use only
