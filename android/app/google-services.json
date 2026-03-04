@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "195912498443",
+    "project_id": "task-2-54008",
+    "storage_bucket": "task-2-54008.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:195912498443:android:9530140dea8aa2721fb60e",
+        "android_client_info": {
+          "package_name": "com.example.tast_2"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBet47VGdB7DkqOkgBNN54cwH-_-wU2B4M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
